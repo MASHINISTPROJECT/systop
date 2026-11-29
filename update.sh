@@ -17,12 +17,25 @@ DEST="$PREFIX/bin/$BIN"
 
 command -v curl >/dev/null 2>&1 || { echo "error: curl is required" >&2; exit 1; }
 
-latest=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null |
-	sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
-if [ -z "$latest" ]; then
-	echo "error: cannot read the latest release from GitHub" >&2
-	exit 1
-fi
+# resolve_tag prints the newest tag: the published "latest" release, then the
+# first entry of the releases list (catches prereleases), then the highest git
+# tag. Empty output means the API is unavailable.
+resolve_tag() {
+	tag=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null |
+		sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
+	if [ -z "$tag" ]; then
+		tag=$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=1" 2>/dev/null |
+			sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
+	fi
+	if [ -z "$tag" ] && command -v git >/dev/null 2>&1; then
+		tag=$(git ls-remote --tags --refs "https://github.com/$REPO.git" 2>/dev/null |
+			sed 's|.*refs/tags/||' | sort -V | tail -n1)
+	fi
+	printf '%s' "$tag"
+}
+
+latest=$(resolve_tag)
+[ -n "$latest" ] || { echo "error: cannot read the latest tag from GitHub" >&2; exit 1; }
 latest_num=${latest#v}
 
 current=""

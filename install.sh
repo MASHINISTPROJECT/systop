@@ -1,17 +1,17 @@
 #!/bin/sh
-# systop installer: fetches the latest release binary from GitHub.
+# systop installer: installs a GitHub release (latest tag by default).
 #
-#   curl -fsSL https://raw.githubusercontent.com/MASHINISTPROJECT/systop/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/REPO/main/install.sh | sh
 #
 # Environment:
-#   VERSION=v0.1.0   install that tag instead of the latest release
-#   PREFIX=~/.local  install prefix (default /usr/local), binary goes to $PREFIX/bin
-#   BIN=systop2      install under a different name
+#   VERSION=latest    tag to install ("0.2.0" and "v0.2.0" both work)
+#   PREFIX=/usr/local prefix, the binary goes to $PREFIX/bin
+#   BIN=systop          file name on this machine
 set -eu
 
 REPO="MASHINISTPROJECT/systop"
-ASSET="systop"            # file name inside the release
-BIN="${BIN:-systop}"      # file name on this machine
+ASSET="systop"
+BIN="${BIN:-systop}"
 PREFIX="${PREFIX:-/usr/local}"
 DEST="$PREFIX/bin"
 VERSION="${VERSION:-latest}"
@@ -34,18 +34,66 @@ x86_64 | amd64) ;;
 	;;
 esac
 
+# resolve_tag prints the newest tag: the published "latest" release, then the
+# first entry of the releases list (catches prereleases), then the highest git
+# tag. Empty output means the API is unavailable.
+resolve_tag() {
+	tag=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null |
+		sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
+	if [ -z "$tag" ]; then
+		tag=$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=1" 2>/dev/null |
+			sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
+	fi
+	if [ -z "$tag" ] && command -v git >/dev/null 2>&1; then
+		tag=$(git ls-remote --tags --refs "https://github.com/$REPO.git" 2>/dev/null |
+			sed 's|.*refs/tags/||' | sort -V | tail -n1)
+	fi
+	printf '%s' "$tag"
+}
+
 if [ "$VERSION" = "latest" ]; then
-	url="https://github.com/$REPO/releases/latest/download/$ASSET"
+	TAG=$(resolve_tag)
+	if [ -n "$TAG" ]; then
+		# теги в релизах бывают и "0.2.0", и "v0.2.0" — пробуем оба вида
+		case "$TAG" in
+		v*) urls="https://github.com/$REPO/releases/download/$TAG/$ASSET
+https://github.com/$REPO/releases/download/${TAG#v}/$ASSET" ;;
+		*) urls="https://github.com/$REPO/releases/download/$TAG/$ASSET
+https://github.com/$REPO/releases/download/v$TAG/$ASSET" ;;
+		esac
+	else
+		TAG="latest"
+		urls="https://github.com/$REPO/releases/latest/download/$ASSET"
+	fi
 else
-	url="https://github.com/$REPO/releases/download/$VERSION/$ASSET"
+	TAG="$VERSION"
+	case "$TAG" in
+	v*) urls="https://github.com/$REPO/releases/download/$TAG/$ASSET
+https://github.com/$REPO/releases/download/${TAG#v}/$ASSET" ;;
+	*) urls="https://github.com/$REPO/releases/download/$TAG/$ASSET
+https://github.com/$REPO/releases/download/v$TAG/$ASSET" ;;
+	esac
 fi
 
 tmp=$(mktemp -d 2>/dev/null || mktemp -d -t systop)
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
-echo "downloading $url"
-if ! curl -fsSL "$url" -o "$tmp/$ASSET"; then
-	echo "error: download failed (no network, or no release published yet)" >&2
+got=0
+old_ifs=$IFS
+IFS='
+'
+for url in $urls; do
+	IFS=$old_ifs
+	[ -n "$url" ] || continue
+	echo "downloading $TAG: $url"
+	if curl -fsSL "$url" -o "$tmp/$ASSET" 2>/dev/null; then
+		got=1
+		break
+	fi
+done
+IFS=$old_ifs
+if [ "$got" != 1 ]; then
+	echo "error: cannot download $TAG (no such release, or no network)" >&2
 	exit 1
 fi
 
@@ -69,7 +117,7 @@ else
 	exit 1
 fi
 
-echo "installed: $DEST/$BIN ($("$DEST/$BIN" -v 2>/dev/null || echo "version unknown"))"
+echo "installed: $DEST/$BIN ($("$DEST/$BIN" -v 2>/dev/null || echo "version unknown"), release $TAG)"
 case ":$PATH:" in
 *":$DEST:"*) echo "run: $BIN" ;;
 *) echo "note: $DEST is not in PATH, run it as $DEST/$BIN or add the directory to PATH" ;;
