@@ -62,25 +62,57 @@ func cpuUsage(prev, cur cpuTimes) float64 {
 	return usage
 }
 
-// cpuModel returns the human-readable CPU name from /proc/cpuinfo.
-func cpuModel() string {
-	data, err := os.ReadFile("/proc/cpuinfo")
-	if err != nil {
-		return ""
-	}
+// parseCPUInfo pulls the CPU name and the average "cpu MHz" out of
+// /proc/cpuinfo. The keys differ per architecture: x86 has "model name",
+// ARM boards report "Hardware"/"Processor"/"Model", old kernels use
+// "cpu model".
+func parseCPUInfo(data []byte) (model string, mhz float64) {
+	var sum float64
+	var n int
 	for _, line := range strings.Split(string(data), "\n") {
-		if strings.HasPrefix(line, "model name") || strings.HasPrefix(line, "Model") ||
-			strings.HasPrefix(line, "Hardware") || strings.HasPrefix(line, "cpu model") {
-			if i := strings.Index(line, ":"); i >= 0 {
-				return strings.TrimSpace(line[i+1:])
+		i := strings.IndexByte(line, ':')
+		if i < 0 {
+			continue
+		}
+		key := strings.TrimSpace(line[:i])
+		val := strings.TrimSpace(line[i+1:])
+		switch key {
+		case "model name", "Model", "Hardware", "Processor", "cpu model", "cpu":
+			if model == "" {
+				model = val
+			}
+		case "cpu MHz":
+			if f, err := strconv.ParseFloat(val, 64); err == nil && f > 0 {
+				sum += f
+				n++
 			}
 		}
 	}
-	return ""
+	if n > 0 {
+		mhz = sum / float64(n)
+	}
+	return model, mhz
 }
 
-// cpuFreqMHz returns the average current frequency across cores, or 0 when
-// cpufreq is not exposed (VMs, containers).
+// cpuModel returns the human-readable CPU name from /proc/cpuinfo.
+func cpuModel() string {
+	model, _ := cpuInfo()
+	return model
+}
+
+// cpuInfo reads and parses /proc/cpuinfo once per call.
+func cpuInfo() (model string, mhz float64) {
+	data, err := os.ReadFile("/proc/cpuinfo")
+	if err != nil {
+		return "", 0
+	}
+	return parseCPUInfo(data)
+}
+
+// cpuFreqMHz returns the average current frequency across cores. cpufreq in
+// /sys is the live value; when it is not exposed (VMs, containers) the
+// "cpu MHz" field of /proc/cpuinfo is used instead, and 0 means the kernel
+// reports nothing at all.
 func cpuFreqMHz() float64 {
 	matches, _ := filepath.Glob("/sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq")
 	if len(matches) == 0 {
@@ -101,7 +133,8 @@ func cpuFreqMHz() float64 {
 		n++
 	}
 	if n == 0 {
-		return 0
+		_, mhz := cpuInfo()
+		return mhz
 	}
 	return sum / float64(n)
 }

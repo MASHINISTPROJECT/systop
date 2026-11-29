@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const version = "0.3.0"
+const version = "0.3.1"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -47,10 +47,10 @@ func run(args []string) int {
 	fs := flag.NewFlagSet("systop", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 
-	var interval = intervalFlag(100 * time.Millisecond)
+	var interval = intervalFlag(500 * time.Millisecond)
 	var noColor, showVersion, plain, dump bool
 
-	fs.Var(&interval, "interval", "refresh interval, ms (100) or duration (100ms, 1s); default 100ms")
+	fs.Var(&interval, "interval", "refresh interval, ms (500) or duration (500ms, 1s); default 500ms")
 	fs.BoolVar(&noColor, "no-color", false, "disable colors")
 	fs.BoolVar(&plain, "plain", false, "print one snapshot line per interval (no TUI)")
 	fs.BoolVar(&dump, "dump", false, "print one static frame as plain text and exit")

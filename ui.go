@@ -563,6 +563,11 @@ func (a *App) drawCPU(c *Canvas, r Rect) {
 			}
 		}
 	}
+	// The CPU name from /proc/cpuinfo goes after the core count, so a narrow
+	// box truncates the model, never the number of cores.
+	if a.snap != nil && a.snap.CPU.Model != "" {
+		title += " · " + trimModelTail(a.snap.CPU.Model)
+	}
 	a.box(c, r, title, false, func(c *Canvas, x, y, w, h int) {
 		if a.snap == nil || h < 1 || w < 6 {
 			return

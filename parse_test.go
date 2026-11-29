@@ -172,3 +172,42 @@ func TestParseMeminfoFreeAndAvailable(t *testing.T) {
 		t.Errorf("Used = %d", got)
 	}
 }
+
+// TestParseCPUInfo covers the two shapes that matter: x86 with a "model name"
+// and per-core "cpu MHz" (the frequency fallback for VMs where cpufreq is not
+// exposed), and an ARM board that reports the SoC under "Hardware".
+func TestParseCPUInfo(t *testing.T) {
+	x86 := []byte(`processor	: 0
+vendor_id	: GenuineIntel
+cpu family	: 6
+model name	: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz
+cpu MHz		: 2400.000
+cache size	: 35840 KB
+
+processor	: 1
+model name	: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz
+cpu MHz		: 2600.000
+
+`)
+	model, mhz := parseCPUInfo(x86)
+	if want := "Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz"; model != want {
+		t.Errorf("x86 model = %q, want %q", model, want)
+	}
+	if mhz != 2500 {
+		t.Errorf("x86 average MHz = %v, want 2500", mhz)
+	}
+
+	arm := []byte("processor\t: 0\nmodel name\t: ARMv7 Processor rev 4 (v7l)\nHardware\t: BCM2835\n\nprocessor\t: 1\n")
+	if model, _ := parseCPUInfo(arm); model != "ARMv7 Processor rev 4 (v7l)" {
+		t.Errorf("arm model = %q", model)
+	}
+	onlyHW := []byte("processor\t: 0\nHardware\t: BCM2835\n")
+	if model, mhz := parseCPUInfo(onlyHW); model != "BCM2835" || mhz != 0 {
+		t.Errorf("hardware-only: model=%q mhz=%v", model, mhz)
+	}
+
+	// Garbage must not produce a model.
+	if model, mhz := parseCPUInfo([]byte("no colons here\n")); model != "" || mhz != 0 {
+		t.Errorf("garbage: model=%q mhz=%v", model, mhz)
+	}
+}

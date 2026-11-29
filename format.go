@@ -74,6 +74,18 @@ func formatUptime(d time.Duration) string {
 	return fmt.Sprintf("%02d:%02d:%02d", h, m, s%60)
 }
 
+// trimModelTail drops the " @ 2.60GHz" tail some /proc/cpuinfo model names
+// carry: systop shows the live frequency next to it, so repeating the nominal
+// one is just noise.
+func trimModelTail(model string) string {
+	if i := strings.Index(model, " @ "); i > 0 {
+		if strings.HasSuffix(strings.TrimSpace(model[i+3:]), "Hz") {
+			return strings.TrimSpace(model[:i])
+		}
+	}
+	return model
+}
+
 // formatMHz renders a CPU frequency.
 func formatMHz(mhz float64) string {
 	if mhz <= 0 {

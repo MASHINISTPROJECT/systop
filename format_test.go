@@ -65,3 +65,17 @@ func TestPadAndTruncate(t *testing.T) {
 		t.Errorf("padRight truncating = %q", got)
 	}
 }
+
+func TestTrimModelTail(t *testing.T) {
+	cases := map[string]string{
+		"Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz": "Intel(R) Xeon(R) CPU E5-2680 v4",
+		"AMD Ryzen 9 5900X 12-Core Processor":       "AMD Ryzen 9 5900X 12-Core Processor",
+		"ARMv7 Processor rev 4 (v7l)":               "ARMv7 Processor rev 4 (v7l)",
+		"some board @ 3.0GHz":                       "some board",
+	}
+	for in, want := range cases {
+		if got := trimModelTail(in); got != want {
+			t.Errorf("trimModelTail(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
