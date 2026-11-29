@@ -38,7 +38,13 @@
 - `--plain` для скриптов и мониторинга, `--dump` — один кадр в тексте,
   `--no-color` для логов и слабых терминалов.
 
-## Сборка и установка
+## Установка одной командой
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MASHINISTPROJECT/systop/main/install.sh | sh
+```
+
+## Сборка
 
 ```bash
 make build          # CGO_ENABLED=0, статический бинарник
