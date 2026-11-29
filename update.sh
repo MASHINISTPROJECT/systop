@@ -28,8 +28,9 @@ resolve_tag() {
 			sed -n 's/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
 	fi
 	if [ -z "$tag" ] && command -v git >/dev/null 2>&1; then
+		echo "note: github api is not reachable, falling back to git tags" >&2
 		tag=$(git ls-remote --tags --refs "https://github.com/$REPO.git" 2>/dev/null |
-			sed 's|.*refs/tags/||' | sort -V | tail -n1)
+			sed 's|.*refs/tags/||' | sed 's/^v//' | sort -V | tail -n1)
 	fi
 	printf '%s' "$tag"
 }
