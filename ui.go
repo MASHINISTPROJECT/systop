@@ -282,35 +282,46 @@ func (a *App) handleKey(k Key) bool {
 				a.killSig = 0
 			}
 		case '[':
-			a.setInterval(-a.stepInterval())
+			a.setInterval(-1)
 		case ']':
-			a.setInterval(a.stepInterval())
+			a.setInterval(1)
 		}
 	}
 	return false
 }
 
-func (a *App) stepInterval() time.Duration {
-	switch {
-	case a.interval >= 2*time.Second:
-		return time.Second
-	case a.interval >= time.Second:
-		return 500 * time.Millisecond
-	default:
-		return 250 * time.Millisecond
-	}
+// intervalSteps are the refresh rates the [ and ] keys walk through.
+var intervalSteps = []time.Duration{
+	100 * time.Millisecond,
+	250 * time.Millisecond,
+	500 * time.Millisecond,
+	time.Second,
+	2 * time.Second,
+	5 * time.Second,
 }
 
-func (a *App) setInterval(delta time.Duration) {
-	next := a.interval + delta
-	if next < 250*time.Millisecond {
-		next = 250 * time.Millisecond
+// nextStep walks to the neighbouring refresh rate: dir=+1 slower, dir=-1
+// faster. Values that are not on the ladder snap to the closest step.
+func nextStep(cur time.Duration, dir int) time.Duration {
+	if dir > 0 {
+		for _, step := range intervalSteps {
+			if step > cur {
+				return step
+			}
+		}
+		return intervalSteps[len(intervalSteps)-1]
 	}
-	if next > 5*time.Second {
-		next = 5 * time.Second
+	for i := len(intervalSteps) - 1; i >= 0; i-- {
+		if intervalSteps[i] < cur {
+			return intervalSteps[i]
+		}
 	}
-	a.interval = next
-	a.setStatus(fmt.Sprintf("interval: %s", next))
+	return intervalSteps[0]
+}
+
+func (a *App) setInterval(dir int) {
+	a.interval = nextStep(a.interval, dir)
+	a.setStatus(fmt.Sprintf("interval: %s", a.interval))
 }
 
 func (a *App) setStatus(s string) {
@@ -954,7 +965,7 @@ func (a *App) drawHelp(c *Canvas) {
 		"r              reverse sort order",
 		"/ or f         filter processes",
 		"x              kill selected (choose signal)",
-		"[ / ]          slower / faster refresh",
+		"[ / ]          slower / faster refresh (100 ms - 5 s)",
 		"h or ?         this help",
 		"",
 		"Green = running, red = zombie.",

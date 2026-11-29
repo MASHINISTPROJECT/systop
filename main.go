@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -46,10 +47,10 @@ func run(args []string) int {
 	fs := flag.NewFlagSet("systop", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 
-	var interval = intervalFlag(time.Second)
+	var interval = intervalFlag(100 * time.Millisecond)
 	var noColor, showVersion, plain, dump bool
 
-	fs.Var(&interval, "interval", "refresh interval, ms (1000) or duration (1s, 500ms)")
+	fs.Var(&interval, "interval", "refresh interval, ms (100) or duration (100ms, 1s); default 100ms")
 	fs.BoolVar(&noColor, "no-color", false, "disable colors")
 	fs.BoolVar(&plain, "plain", false, "print one snapshot line per interval (no TUI)")
 	fs.BoolVar(&dump, "dump", false, "print one static frame as plain text and exit")
@@ -78,7 +79,7 @@ func run(args []string) int {
 		return 2
 	}
 	if showVersion {
-		fmt.Printf("systop %s\n", version)
+		fmt.Printf("%s %s\n", progName(), version)
 		return 0
 	}
 	iv := time.Duration(interval)
@@ -145,4 +146,15 @@ func runPlain(app *App, interval time.Duration) int {
 			printLine()
 		}
 	}
+}
+
+// progName is the name the binary was invoked as, so an install under a
+// different name (netstat -> nstat) reports itself correctly.
+func progName() string {
+	if len(os.Args) > 0 {
+		if base := filepath.Base(os.Args[0]); base != "" && base != "." {
+			return base
+		}
+	}
+	return "systop"
 }

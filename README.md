@@ -44,6 +44,16 @@
 curl -fsSL https://raw.githubusercontent.com/MASHINISTPROJECT/systop/main/install.sh | sh
 ```
 
+### Обновление и удаление
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MASHINISTPROJECT/systop/main/update.sh | sh
+curl -fsSL https://raw.githubusercontent.com/MASHINISTPROJECT/systop/main/uninstall.sh | sh
+```
+
+`PREFIX=` и `BIN=` поддерживаются, `FORCE=1` переустанавливает даже
+актуальную версию.
+
 ## Сборка
 
 ```bash
