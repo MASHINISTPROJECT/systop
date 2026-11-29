@@ -43,6 +43,25 @@ func (c Color) sgr(bold bool) string {
 	return code
 }
 
+// bgSgr returns the SGR code that paints the cell background with the same
+// palette entry: 34 becomes 44, 90 becomes 100, 38;5;n becomes 48;5;n.
+func (c Color) bgSgr() string {
+	code := c.sgr(false)
+	if code == "" {
+		return ""
+	}
+	if rest, ok := strings.CutPrefix(code, "38;5;"); ok {
+		return "48;5;" + rest
+	}
+	switch {
+	case strings.HasPrefix(code, "9"):
+		return "10" + code[1:]
+	case strings.HasPrefix(code, "3"):
+		return "4" + code[1:]
+	}
+	return ""
+}
+
 // Cell is one character position on the screen.
 type Cell struct {
 	Ch   rune
@@ -274,11 +293,19 @@ func (c *Canvas) Render(noColor bool) string {
 				if open {
 					b.WriteString(escReset)
 				}
-				if code := cell.Fg.sgr(cell.Bold); code != "" {
-					b.WriteString("\x1b[" + code + "m")
-					open = true
-				} else if cell.Bold {
-					b.WriteString("\x1b[1m")
+				// One SGR sequence per change: bold, foreground, background.
+				parts := make([]string, 0, 3)
+				if cell.Bold {
+					parts = append(parts, "1")
+				}
+				if code := cell.Fg.sgr(false); code != "" {
+					parts = append(parts, code)
+				}
+				if code := cell.Bg.bgSgr(); code != "" {
+					parts = append(parts, code)
+				}
+				if len(parts) > 0 {
+					b.WriteString("\x1b[" + strings.Join(parts, ";") + "m")
 					open = true
 				}
 				curFg, curBg, curBold = cell.Fg, cell.Bg, cell.Bold

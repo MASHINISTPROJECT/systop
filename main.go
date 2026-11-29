@@ -95,7 +95,22 @@ func run(args []string) int {
 		time.Sleep(150 * time.Millisecond)
 		app.collect()
 		app.width, app.height = 140, 40
-		for _, line := range app.buildCanvas().PlainText() {
+		// COLUMNS/LINES let --dump show another terminal size:
+		//   COLUMNS=120 LINES=35 systop --dump
+		if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n >= 20 {
+			app.width = n
+		}
+		if n, err := strconv.Atoi(os.Getenv("LINES")); err == nil && n >= 6 {
+			app.height = n
+		}
+		c := app.buildCanvas()
+		if os.Getenv("SYSTOP_DUMP_ANSI") != "" && !noColor {
+			// Interior use: keep the escape codes so the frame can be turned
+			// into a screenshot or an HTML preview.
+			fmt.Print(c.Render(false))
+			return 0
+		}
+		for _, line := range c.PlainText() {
 			fmt.Println(strings.TrimRight(line, " "))
 		}
 		return 0
@@ -149,7 +164,7 @@ func runPlain(app *App, interval time.Duration) int {
 }
 
 // progName is the name the binary was invoked as, so an install under a
-// different name (netstat -> nstat) reports itself correctly.
+// different name (systop -> systop2, netstat -> nstat) reports itself correctly.
 func progName() string {
 	if len(os.Args) > 0 {
 		if base := filepath.Base(os.Args[0]); base != "" && base != "." {

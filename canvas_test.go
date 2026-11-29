@@ -143,3 +143,21 @@ func TestSparkClipsLongHistory(t *testing.T) {
 		t.Errorf("newest sample must be on the right: %q", c.PlainText()[0])
 	}
 }
+
+// TestRenderPaintsBackground is a regression test: the header and footer bars
+// use TextBg, and for a long time the renderer silently dropped the background
+// colour, so those bars came out with no fill at all.
+func TestRenderPaintsBackground(t *testing.T) {
+	c := NewCanvas(4, 1)
+	c.TextBg(0, 0, "abcd", colWhite, colBlue, false)
+	out := c.Render(false)
+	if !strings.Contains(out, "44") {
+		t.Fatalf("expected a blue background SGR, got %q", out)
+	}
+	if got, want := colOrange.bgSgr(), "48;5;208"; got != want {
+		t.Errorf("bgSgr(orange) = %q, want %q", got, want)
+	}
+	if got := colDefault.bgSgr(); got != "" {
+		t.Errorf("bgSgr(default) = %q, want empty", got)
+	}
+}

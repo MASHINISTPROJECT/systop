@@ -301,7 +301,7 @@ var intervalSteps = []time.Duration{
 }
 
 // nextStep walks to the neighbouring refresh rate: dir=+1 slower, dir=-1
-// faster. Values that are not on the ladder snap to the closest step.
+// faster. Values that are not in the list snap to the closest step.
 func nextStep(cur time.Duration, dir int) time.Duration {
 	if dir > 0 {
 		for _, step := range intervalSteps {
@@ -507,28 +507,24 @@ func (a *App) drawFooter(c *Canvas, r Rect) {
 
 // coreGrid decides how the per-core meters are laid out inside a box of the
 // given inner size: columns, meters per column, and rows left for the graph.
-// The history graph keeps its rows; when the meters do not fit, more columns
-// are used and the title says how many cores are shown.
+// The history graph keeps at least two rows, and it grows into every row the
+// meters do not need — so a box with few cores gets a tall btop-like graph
+// instead of empty space. When the meters cannot fit side by side, up to eight
+// columns are used; whatever still does not fit is announced in the title.
 func coreGrid(w, h, n int) (cols, perCol, graphH int) {
 	usable := h - 1 // rows under the "total" line
 	if usable < 1 || n <= 0 {
 		return 0, 0, 0
 	}
-	layout := func(g int) (int, int) {
-		coreH := usable - g
-		if coreH < 1 {
-			return 0, 0
-		}
-		// Split into as many columns as needed to show every core, but never
-		// narrower than ~16 cells per column.
-		maxCols := (w + 1) / 16
-		if maxCols < 1 {
-			maxCols = 1
-		}
-		if maxCols > 4 {
-			maxCols = 4
-		}
-		c := (n + coreH - 1) / coreH
+	maxCols := (w + 1) / 16
+	if maxCols < 1 {
+		maxCols = 1
+	}
+	if maxCols > 8 {
+		maxCols = 8
+	}
+	split := func(budget int) (int, int) {
+		c := (n + budget - 1) / budget
 		if c > maxCols {
 			c = maxCols
 		}
@@ -536,27 +532,23 @@ func coreGrid(w, h, n int) (cols, perCol, graphH int) {
 			c = 1
 		}
 		per := (n + c - 1) / c
-		if per > coreH {
-			per = coreH
+		if per > budget {
+			per = budget
 		}
 		return c, per
 	}
 
-	g := 0
-	if usable >= 4 {
-		g = usable / 3
-		if g < 2 && usable >= 5 {
-			g = 2
-		}
-		if g < 1 {
-			g = 1
-		}
-		if g > 8 {
-			g = 8
-		}
+	// Very flat boxes have no room for the graph: the meters get every row.
+	if usable < 4 {
+		c, per := split(usable)
+		return c, per, 0
 	}
-	cols, perCol = layout(g)
-	return cols, perCol, g
+
+	// Two rows are always reserved for the history graph, the rest is shared
+	// by the meters; the unused rows then go back to the graph.
+	budget := usable - 2
+	cols, perCol = split(budget)
+	return cols, perCol, usable - perCol
 }
 
 func (a *App) drawCPU(c *Canvas, r Rect) {
@@ -774,22 +766,32 @@ func (a *App) drawNet(c *Canvas, r Rect) {
 		if len(ifaces) > 3 {
 			ifaces = ifaces[:3]
 		}
+		if len(ifaces) == 0 {
+			c.Text(x, y, "no interfaces", colGray, false)
+			if h >= 2 {
+				total := fmt.Sprintf("total   ↓ %-11s ↑ %-11s", formatRate(a.snap.Net.Rx), formatRate(a.snap.Net.Tx))
+				c.Text(x, y+h-1, padRight(total, w), colWhite, true)
+			}
+			return
+		}
+		// The total keeps the last row, the graph one row when there is room,
+		// everything else goes to the per-interface lines.
+		maxIfaces := h - 1
+		if maxIfaces < 1 {
+			maxIfaces = 1
+		}
 		rowsUsed := 0
 		for _, it := range ifaces {
-			if rowsUsed >= h-2 || rowsUsed >= len(ifaces) {
+			if rowsUsed >= maxIfaces {
 				break
 			}
 			line := fmt.Sprintf("%-8s ↓ %-11s ↑ %-11s", truncate(it.Name, 8), formatRate(it.Rx), formatRate(it.Tx))
 			c.Text(x, y+rowsUsed, padRight(line, w), colGray, false)
 			rowsUsed++
 		}
-		if len(ifaces) == 0 {
-			c.Text(x, y, "no interfaces", colGray, false)
-			return
-		}
-		dot := fmt.Sprintf("total   ↓ %-11s ↑ %-11s", formatRate(a.snap.Net.Rx), formatRate(a.snap.Net.Tx))
+		total := fmt.Sprintf("total   ↓ %-11s ↑ %-11s", formatRate(a.snap.Net.Rx), formatRate(a.snap.Net.Tx))
 		if h >= 2 {
-			c.Text(x, y+h-1, padRight(dot, w), colWhite, true)
+			c.Text(x, y+h-1, padRight(total, w), colWhite, true)
 		}
 		graphH := h - rowsUsed - 1
 		if graphH > 0 {
@@ -807,7 +809,7 @@ func (a *App) drawDisk(c *Canvas, r Rect) {
 		ioLine := fmt.Sprintf("r %s  w %s", formatRate(a.snap.Disk.Read), formatRate(a.snap.Disk.Write))
 		c.Text(x, y, padRight(ioLine, w), colGray, false)
 		mounts := a.snap.Mounts
-		maxMounts := h - 2
+		maxMounts := h - 1
 		if maxMounts < 0 {
 			maxMounts = 0
 		}
@@ -820,7 +822,10 @@ func (a *App) drawDisk(c *Canvas, r Rect) {
 				break
 			}
 			pct := m.UsedPct()
-			label := fmt.Sprintf("%s %s/%s", truncate(m.Target, 14), formatBytes(float64(m.Used)), formatBytes(float64(m.Total)))
+			// Target plus sizes, but always leave room for the bar and the
+			// percentage column on the right.
+			targetW := clampInt(w-12, 6, 20)
+			label := fmt.Sprintf("%s %s/%s", truncate(m.Target, targetW), formatBytes(float64(m.Used)), formatBytes(float64(m.Total)))
 			barX := x + len([]rune(label)) + 1
 			barW := x + w - barX - 6 // room for the percentage column
 			if barW < 4 {

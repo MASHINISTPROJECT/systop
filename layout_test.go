@@ -48,14 +48,49 @@ func TestLayoutInvariants(t *testing.T) {
 	}
 }
 
-// TestLayoutWideUsesTwoColumns documents the responsive breakpoint.
-func TestLayoutWideUsesTwoColumns(t *testing.T) {
+// TestLayoutBtopWide documents the btop-like arrangement on a wide terminal:
+// cpu across the whole width, mem and disk side by side on the left, processes
+// as the right column, net at the bottom left under mem/disk.
+func TestLayoutBtopWide(t *testing.T) {
 	lay := ComputeLayout(140, 40)
 	if !lay.ShowNet || !lay.ShowDisk {
-		t.Fatal("wide terminal should show all four boxes")
+		t.Fatal("wide terminal should show every box")
 	}
-	if lay.CPU.Y != lay.Net.Y || lay.CPU.X == lay.Net.X {
-		t.Errorf("expected side-by-side cpu/net, got %+v / %+v", lay.CPU, lay.Net)
+	if lay.CPU.X != 0 || lay.CPU.W != 140 || lay.CPU.Y != 1 {
+		t.Errorf("cpu should span the full width at the top, got %+v", lay.CPU)
+	}
+	if lay.CPU.Y+lay.CPU.H > lay.Mem.Y {
+		t.Errorf("cpu must be above mem: cpu %+v mem %+v", lay.CPU, lay.Mem)
+	}
+	if lay.Mem.Y != lay.Disk.Y || lay.Mem.X == lay.Disk.X {
+		t.Errorf("mem and disk should be side by side, got %+v / %+v", lay.Mem, lay.Disk)
+	}
+	if lay.Proc.X <= lay.Mem.X+lay.Mem.W || lay.Proc.X <= lay.Disk.X+lay.Disk.W {
+		t.Errorf("processes should be the right column, got proc %+v", lay.Proc)
+	}
+	if lay.Proc.Y != lay.Mem.Y || lay.Proc.H < lay.Mem.H+lay.Net.H {
+		t.Errorf("processes should run the full body height: proc %+v mem %+v net %+v", lay.Proc, lay.Mem, lay.Net)
+	}
+	if lay.Net.Y < lay.Mem.Y+lay.Mem.H {
+		t.Errorf("net should sit under mem/disk: net %+v mem %+v", lay.Net, lay.Mem)
+	}
+	if lay.Net.X+lay.Net.W > lay.Proc.X {
+		t.Errorf("net should stay in the left column: net %+v proc %+v", lay.Net, lay.Proc)
+	}
+}
+
+// TestLayoutCPUTakesFullWidth checks the cpu box for every wide size.
+func TestLayoutCPUTakesFullWidth(t *testing.T) {
+	for w := 72; w <= 240; w += 4 {
+		for h := 12; h <= 60; h += 2 {
+			lay := ComputeLayout(w, h)
+			if lay.CPU.X != 0 || lay.CPU.W != w {
+				t.Fatalf("%dx%d: cpu should be full width, got %+v", w, h, lay.CPU)
+			}
+			if lay.Proc.X+lay.Proc.W != w {
+				t.Fatalf("%dx%d: process table should touch the right edge, got %+v", w, h, lay.Proc)
+			}
+		}
 	}
 }
 
@@ -66,5 +101,23 @@ func TestLayoutNarrowDropsBoxes(t *testing.T) {
 	}
 	if lay.CPU.W != 50 {
 		t.Errorf("single column expected, cpu width = %d", lay.CPU.W)
+	}
+	if lay.Proc.Y <= lay.CPU.Y+lay.CPU.H {
+		t.Errorf("narrow: processes go below the system boxes, got %+v / %+v", lay.CPU, lay.Proc)
+	}
+}
+
+func TestLayoutMidWidthStacksMemDisk(t *testing.T) {
+	// 80 columns is wide enough for the right-hand process column but too
+	// narrow for mem and disk next to each other.
+	lay := ComputeLayout(80, 30)
+	if !lay.ShowDisk {
+		t.Fatal("disk should be visible at 80x30")
+	}
+	if lay.Mem.X != lay.Disk.X {
+		t.Errorf("expected mem above disk at 80 columns, got %+v / %+v", lay.Mem, lay.Disk)
+	}
+	if lay.Proc.X <= lay.Mem.W {
+		t.Errorf("processes should still be the right column, got %+v", lay.Proc)
 	}
 }
