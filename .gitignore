@@ -1,0 +1,7 @@
+# build artifacts
+/systop
+/nstat
+
+# editor / OS noise
+*.swp
+.DS_Store
